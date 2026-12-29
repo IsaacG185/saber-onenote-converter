@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "saber2onenote"
+dynamic = ["version"]
+description = "Convert handwritten notes between Saber and OneNote, keeping ink editable"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+dependencies = ["msal>=1.28", "pillow>=10", "pypdfium2>=4.30", "requests>=2.31", "resvg-py>=0.1.8"]
+
+[project.optional-dependencies]
+app = ["PySide6-Essentials>=6.6"]
+build = ["pyinstaller>=6.10"]
+test = ["pytest"]
+
+[project.scripts]
+saber2onenote = "saber2onenote.cli:main"
+
+[project.gui-scripts]
+saber2onenote-app = "saber2onenote.app:main"
+
+[tool.setuptools]
+packages = ["saber2onenote"]
+
+[tool.setuptools.package-data]
+saber2onenote = ["icon.png", "bridge.cs"]
+
+[tool.setuptools.dynamic]
+version = { attr = "saber2onenote.__version__" }

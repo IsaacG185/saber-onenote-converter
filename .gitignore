@@ -1,0 +1,15 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/
+Saber2OneNote-*
+
+# Never commit notes or conversions by accident
+*.sba
+*.sbn
+*.sbn2
+*.sbn2.*
+/preview/
+/from-onenote/

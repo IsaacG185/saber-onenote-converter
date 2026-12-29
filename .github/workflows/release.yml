@@ -1,0 +1,112 @@
+# Push a tag such as v1.0.0 to build the app for every system and publish it.
+# Run it by hand from the Actions tab to get the builds without a release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, file: Saber2OneNote-Windows-Setup.exe }
+          - { os: macos-latest, file: Saber2OneNote-macOS-AppleSilicon.dmg }
+          - { os: macos-15-intel, file: Saber2OneNote-macOS-Intel.dmg }
+          - { os: ubuntu-22.04, file: Saber2OneNote-Linux.tar.gz }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libfontconfig1 libxcb-cursor0 libxkbcommon-x11-0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0
+      - run: pip install ".[app,build]"
+      - name: Check the release settings
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          python - <<'PY'
+          import os
+          from saber2onenote import __version__, config
+          tag = os.environ["GITHUB_REF_NAME"]
+          if not config.CLIENT_ID:
+              print("::notice::No CLIENT_ID, so only the Windows installer will be released")
+          if tag != f"v{__version__}":
+              raise SystemExit(f"Tag {tag} doesn't match version {__version__} in saber2onenote/__init__.py")
+          PY
+      - run: pyinstaller --noconfirm packaging/app.spec
+      - name: Make the Windows installer, install it, and check that the app starts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --version 6.4.3 -y --no-progress }
+          $version = python -c "import saber2onenote; print(saber2onenote.__version__)"
+          & $iscc "/DAppVersion=$version" packaging\installer.iss
+          if ($LASTEXITCODE) { exit 1 }
+          function Run($file, $arguments) {
+            $p = Start-Process $file $arguments -Wait -PassThru
+            if ($p.ExitCode) { throw "$file ended with code $($p.ExitCode)" }
+          }
+          Run ".\${{ matrix.file }}" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+          $app = "$env:LOCALAPPDATA\Programs\Saber2OneNote"
+          Run "$app\Saber2OneNote.exe" "--self-test"
+          Run "$app\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART"
+      - name: Check that the Mac app starts, and make the disk image
+        if: runner.os == 'macOS'
+        run: |
+          ./dist/Saber2OneNote.app/Contents/MacOS/Saber2OneNote --self-test
+          mkdir image
+          ditto dist/Saber2OneNote.app image/Saber2OneNote.app
+          ln -s /Applications image/Applications
+          # hdiutil now and then reports "Resource busy" on GitHub's machines
+          for attempt in 1 2 3 4 5; do
+            hdiutil create -volname Saber2OneNote -srcfolder image -ov -format UDZO "${{ matrix.file }}" && exit 0
+            sleep 5
+          done
+          exit 1
+      - name: Check that the Linux app starts, and pack it
+        if: runner.os == 'Linux'
+        run: |
+          ./dist/Saber2OneNote --self-test
+          tar -czf "${{ matrix.file }}" -C dist Saber2OneNote
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.file }}
+          path: ${{ matrix.file }}
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: files
+          merge-multiple: true
+      # Without a client ID, the Mac and Linux versions can't reach OneNote.
+      - run: |
+          if ! grep -qE '^CLIENT_ID = "[0-9a-fA-F-]{36}"' saber2onenote/config.py; then
+            rm -f files/*macOS* files/*Linux*
+          fi
+      - run: gh release create "$GITHUB_REF_NAME" files/* --title "$GITHUB_REF_NAME" --generate-notes --verify-tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
