@@ -14,17 +14,17 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import (
     QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QHBoxLayout, QLabel,
     QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
-    QMenu, QProgressBar, QPushButton, QRadioButton, QStyleFactory, QSystemTrayIcon,
-    QTabWidget, QTreeWidget,
+    QProgressBar, QPushButton, QRadioButton, QStyleFactory, QTabWidget, QTreeWidget,
     QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from . import __version__, config, desktop, graph, jobs, locate, saber
 from .pages import Options
 from .setup import SetupDialog, explain
-from .syncpage import SyncPage
+from .syncpage import SyncPage, forget_startup
 
-TITLE = "Saber2OneNote"
+TITLE = "Saber OneNote Converter"
+LAST_STEP = 120_000  # milliseconds that closing waits for the current page
 NOTE_FILES = (".sba", ".sbn2", ".sbn", ".zip")
 ROLE = Qt.ItemDataRole.UserRole
 CHECKED, UNCHECKED = Qt.CheckState.Checked, Qt.CheckState.Unchecked
@@ -201,6 +201,7 @@ class Window(QMainWindow):
         self.stale = False  # whether notes were added to it since the last look
         self.setup_problem = ""
         self.added = []  # notes the user picked by hand
+        self.closing = False
         self.quiet = set()  # background work that doesn't lock the window
         self.settings = QSettings(str(graph.CONFIG_DIR / "app.ini"), QSettings.Format.IniFormat)
         self.login = self.task = None  # login is True when no sign-in is needed
@@ -222,13 +223,12 @@ class Window(QMainWindow):
         self.tabs = QTabWidget()
         self.tabs.addTab(self.build_upload(), "Saber to OneNote")
         self.tabs.addTab(self.build_download(), "OneNote to Saber")
-        self.sync = self.tray = None
+        self.sync = None
         if direct:
             self.sync = SyncPage(self.settings, self.client, lambda: self.library, Task)
             self.sync.changed.connect(self.refresh)
             self.tabs.insertTab(0, self.sync, "Sync")
             self.tabs.setCurrentIndex(0)
-            self.build_tray()
         self.send_tab = 1 if direct else 0
         self.tabs.currentChanged.connect(
             lambda tab: tab == self.send_tab and self.stale and self.scan())
@@ -432,6 +432,7 @@ class Window(QMainWindow):
     # --- state ---
 
     def refresh(self, *_):
+        self.leave()
         busy, signed_in = self.task is not None, self.login is not None
         syncing = self.sync is not None and self.sync.task is not None
         self.tabs.setEnabled(not busy)
@@ -618,49 +619,37 @@ class Window(QMainWindow):
         else:
             self.status.setText("Stopping…")
 
-    # --- staying in the background ---
-
-    def build_tray(self):
-        if not QSystemTrayIcon.isSystemTrayAvailable():
-            return
-        self.tray = QSystemTrayIcon(self.windowIcon() or QIcon(), self)
-        self.tray.setIcon(QIcon(str(Path(__file__).with_name("icon.png"))))
-        self.tray.setToolTip(TITLE)
-        menu = QMenu(self)
-        menu.addAction("Open", self.bring_up)
-        menu.addAction("Sync now", self.sync.sync_now)
-        menu.addAction("Quit", self.quit)
-        self.tray.setContextMenu(menu)
-        self.tray.activated.connect(
-            lambda why: why != QSystemTrayIcon.ActivationReason.Context and self.bring_up())
-        self.tray.show()
+    # --- closing ---
 
     def bring_up(self):
+        if self.closing:  # opened again before the last step was done
+            self.closing = False
+            if self.sync:
+                self.sync.resume()
         self.showNormal()
         self.raise_()
         self.activateWindow()
 
-    def quit(self):
-        self.tray.hide()
-        self.tray = None
-        self.close()
-        QApplication.quit()
+    def unfinished(self):
+        """Work that has to end properly, so that OneNote gets no half pages or copies."""
+        tasks = [self.task, self.sync and self.sync.task]
+        return [t for t in tasks if t and not getattr(t, "abandon", False)]
 
     def closeEvent(self, event):
-        if self.tray and self.sync.on:
-            event.ignore()
-            self.hide()
-            if self.settings.value("told_about_tray", "false") != "true":
-                self.settings.setValue("told_about_tray", "true")
-                self.tray.showMessage(TITLE, "Sync keeps running here. Right-click the icon to quit.")
-            return
-        if self.task:
-            self.task.cancel()
         self.settings.setValue("notebook", self.notebook.text())
         self.settings.setValue("output", self.target.text())
+        if self.task:
+            self.task.cancel()
+        if self.sync:
+            self.sync.pause()
         super().closeEvent(event)
-        if self.tray:  # sync is off, so there is nothing left to do
-            self.tray.hide()
+        self.closing = True
+        self.leave()
+        QTimer.singleShot(LAST_STEP, lambda: self.leave(force=True))
+
+    def leave(self, force=False):
+        """End the app once the page that was being copied is done."""
+        if self.closing and (force or not self.unfinished()):
             QApplication.quit()
 
     # --- signing in ---
@@ -922,8 +911,8 @@ class Window(QMainWindow):
     def show_about(self):
         QMessageBox.about(
             self, f"About {TITLE}",
-            f"<b>{TITLE} {__version__}</b><p>Converts handwritten notes between Saber and "
-            "OneNote, keeping the ink editable.</p><p>An independent project, not made or "
+            f"<b>{TITLE} {__version__}</b><p>Converts handwritten notes both ways "
+            "between Saber and OneNote, keeping the ink editable.</p><p>An independent project, not made or "
             "endorsed by Microsoft or the makers of Saber. Notes go directly between Saber and "
             "your own OneNote.</p>")
 
@@ -934,6 +923,9 @@ def main():
 
         # Gives the app its own taskbar icon when it runs from source.
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("saber2onenote")
+    forget_startup()
+    if "--background" in sys.argv:
+        return 0
     application = QApplication(sys.argv[:1])
     application.setApplicationName(TITLE)
     application.setWindowIcon(QIcon(str(Path(__file__).with_name("icon.png"))))
@@ -946,9 +938,8 @@ def main():
     if sys.platform.startswith("linux"):
         application.setStyle(QStyleFactory.create("Fusion"))
     window = Window(direct=desktop.DesktopOneNote if desktop.available() else None)
-    if not ("--background" in sys.argv and window.tray and window.sync.on):
-        window.show()
-    application.setQuitOnLastWindowClosed(window.tray is None)
+    window.show()
+    application.setQuitOnLastWindowClosed(False)  # Window.leave does it
 
     def asked_to_show():
         signal = graph.CONFIG_DIR / "show"

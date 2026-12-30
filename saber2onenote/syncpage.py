@@ -6,7 +6,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFormLayout, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
+    QComboBox, QFormLayout, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
     QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -49,9 +49,6 @@ class SyncPage(QWidget):
         form = QFormLayout()
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
         form.addRow("OneNote notebook", self.notebook)
-        self.startup = QCheckBox("Start with Windows and keep syncing in the background")
-        self.startup.setChecked(self.settings.value("startup", "true") == "true")
-        self.startup.toggled.connect(self.startup_changed)
         self.switch = QPushButton()
         self.switch.clicked.connect(self.toggle)
         self.now = QPushButton("Sync now")
@@ -74,7 +71,6 @@ class SyncPage(QWidget):
         layout.addWidget(self.headline)
         layout.addWidget(self.detail)
         layout.addLayout(form)
-        layout.addWidget(self.startup)
         layout.addLayout(buttons)
         layout.addWidget(self.bar)
         layout.addLayout(self.questions)
@@ -111,18 +107,17 @@ class SyncPage(QWidget):
         busy = self.task is not None
         if self.on:
             self.headline.setText("Syncing…" if busy else "Sync is on")
-            self.detail.setText(self.outcome or "Saber and OneNote are kept the same.")
+            self.detail.setText(self.outcome or "Saber and OneNote are kept the same while this app is open.")
         else:
             self.headline.setText("Keep Saber and OneNote the same")
             self.detail.setText(
-                "New notes and changes go both ways by themselves. If you write on the same page in "
+                "New notes and changes go both ways by themselves while this app is open. If you write on the same page in "
                 "both, the writing from both is kept. What you erase in one is erased in the other, "
                 "but a whole note or page is never deleted without asking you.")
         self.switch.setText("Turn off sync" if self.on else "Turn on sync")
         self.switch.setEnabled(self.on or (
             not busy and self.notebook.currentIndex() >= 0 and self.library() is not None))
         self.notebook.setEnabled(not self.on)
-        self.startup.setVisible(sys.platform == "win32")
         self.now.setVisible(self.on)
         self.now.setEnabled(not busy)
         self.bar.setVisible(busy)
@@ -142,7 +137,7 @@ class SyncPage(QWidget):
                 self, "Turn on sync?",
                 f"All {count} notes in Saber will be added to “{self.notebook.currentText()}” in "
                 "OneNote, in a section group called Saber. Anything you add there comes back to "
-                "Saber.<p>From then on, both are kept the same. Before a Saber note is changed, "
+                "Saber.<p>From then on, both are kept the same while this app is open. Before a Saber note is changed, "
                 "the old version is kept for 30 days.</p>",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel)
             if answer != QMessageBox.StandardButton.Yes:
@@ -151,12 +146,17 @@ class SyncPage(QWidget):
             self.settings.setValue("sync", "true")
             self.timer.start()
             self.sync_now()
-        set_startup(self.on and self.startup.isChecked())
         self.refresh()
 
-    def startup_changed(self, wanted):
-        self.settings.setValue("startup", "true" if wanted else "false")
-        set_startup(self.on and wanted)
+    def pause(self):
+        """The window is closing: stop after the current step."""
+        self.timer.stop()
+        if self.task:
+            self.task.cancel()
+
+    def resume(self):
+        if self.on:
+            self.timer.start()
 
     # --- syncing ---
 
@@ -268,23 +268,15 @@ def _snapshot(library):
         for p in Path(library).rglob("*") if p.suffix.lower() in (".sbn2", ".sbn")}
 
 
-def set_startup(wanted):
-    """Start the app together with Windows, for this user only."""
+def forget_startup():
+    """Early versions started together with Windows. This one runs only while it's open."""
     if sys.platform != "win32":
         return
     import winreg
 
     path = r"Software\Microsoft\Windows\CurrentVersion\Run"
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as run:
-        if wanted:
-            if getattr(sys, "frozen", False):
-                command = f'"{sys.executable}" --background'
-            else:
-                python = Path(sys.executable).with_name("pythonw.exe")
-                command = f'"{python}" -m saber2onenote.app --background'
-            winreg.SetValueEx(run, "Saber2OneNote", 0, winreg.REG_SZ, command)
-        else:
-            try:
-                winreg.DeleteValue(run, "Saber2OneNote")
-            except FileNotFoundError:
-                pass
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path, 0, winreg.KEY_SET_VALUE) as run:
+            winreg.DeleteValue(run, "Saber2OneNote")
+    except OSError:
+        pass  # it isn't there

@@ -6,7 +6,7 @@ root = Path(SPECPATH).parent
 sys.path.insert(0, str(root))
 from saber2onenote import __version__
 
-name = "Saber2OneNote"
+name = "saber-onenote-converter" if sys.platform.startswith("linux") else "Saber OneNote Converter"
 extra = []
 if sys.platform == "win32":  # the helper that talks to OneNote
     from saber2onenote.desktop import compile_helper

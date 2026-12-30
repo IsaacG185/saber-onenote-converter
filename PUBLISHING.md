@@ -20,7 +20,7 @@ Create an empty repository on GitHub, then run this in the project's folder:
     git init -b main
     git add .
     git commit -m "First version"
-    git remote add origin https://github.com/YOU/saber2onenote.git
+    git remote add origin https://github.com/IsaacG185/saber2onenote.git
     git push -u origin main
 
 The tests start by themselves; see the *Actions* tab.
@@ -30,17 +30,17 @@ The tests start by themselves; see the *Actions* tab.
     git tag v1.0.0
     git push origin v1.0.0
 
-GitHub builds a Windows installer, Mac disk images and a Linux package, checks that each one starts,
-and puts them on the *Releases* page. The build stops if the tag doesn't match the version in
+GitHub builds the Windows installer, checks that it installs and starts, and puts it on the
+*Releases* page. The build stops if the tag doesn't match the version in
 `saber2onenote/__init__.py`. Raise that version for every later release.
 
-To get test builds without a release, open *Actions* > *Release* > *Run workflow*. The installers
-appear at the bottom of the finished run.
+Every push to `main` also builds the installers without a release, so that you can try them first.
+They appear at the bottom of the finished run under *Actions* > *Release*.
 
 ## Optional: Mac and Linux
 
 There the app has to go through Microsoft's online service, which only accepts registered apps. Until
-you add a client ID, a release contains only the Windows installer. The registration is free but
+you add a client ID, only the Windows installer is built. The registration is free but
 needs a Microsoft directory, which an Azure account provides. The client ID isn't a secret.
 
 The easiest way is to start the app on a Mac or Linux computer and click **Sign in with Microsoft**.
@@ -48,7 +48,7 @@ While no ID is built in, it walks you through the registration step by step. The
 
 | Setting | Value |
 | --- | --- |
-| Name | `Saber2OneNote`. People see it when they sign in, so avoid names that look like Microsoft's or Saber's own. |
+| Name | `Saber OneNote Converter`. People see it when they sign in, so avoid names that look like Microsoft's or Saber's own. |
 | Account types | *Any Entra ID Tenant + Personal Microsoft accounts* |
 | Redirect URI | *Public client/native (mobile & desktop)*, `http://localhost` |
 

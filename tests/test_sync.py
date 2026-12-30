@@ -371,3 +371,45 @@ def test_pages_are_in_natural_order(world):
     world.write("L/Lecture 4.sbn2", page(s=[line(200)]))
     world.sync()
     assert order() == ["11", "10", "3", "2", "1", "4"]
+
+
+def test_stopping_anywhere_loses_and_doubles_nothing(world):
+    """Closing the app stops sync at one of its checks. The next sync carries on."""
+    class Stopping(jobs.Reporter):
+        left = 0
+
+        def check(self):
+            self.left -= 1
+            if self.left < 0:
+                raise jobs.Cancelled
+
+    def stopped_after(checks):
+        reporter = Stopping()
+        reporter.left = checks
+        try:
+            sync.Sync(world.client, world.folder, "My Notebook", reporter, settle=0).run()
+        except jobs.Cancelled:
+            return True
+        return False
+
+    world.write("A.sbn2", page(s=[line(200)]), page(s=[line(300)]))
+    world.write("B.sbn2", page(s=[line(400)]))
+    stops = 0
+    while stopped_after(1 + stops):
+        stops += 1
+        assert stops < 60
+    assert stops > 1
+    world.sync()
+    assert [p["title"] for p in world.client.tree(world.last.group)[1]] == ["A (1)", "A (2)", "B"]
+    world.quiet()
+
+    for checks in range(12):
+        y = 500 + 20 * checks
+        world.draw("A (1)", y)
+        world.draw("A (2)", y)
+        world.edit("A.sbn2", lambda d, y=y: d["z"][1]["s"].append(line(y + 700)))
+        stopped_after(checks)
+        world.sync()
+        world.quiet()
+        assert len(world.ink("A (1)")) == len(world.saber_ink("A.sbn2")) == 2 + checks
+        assert len(world.ink("A (2)")) == len(world.saber_ink("A.sbn2", 1)) == 3 + 2 * checks

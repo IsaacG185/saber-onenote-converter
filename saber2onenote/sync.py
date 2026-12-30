@@ -535,7 +535,7 @@ class Sync:
         self.save_state()  # so that an interruption can't lead to a second copy
         for message in payload.warnings:
             self.reporter.say(f"{note.key}: {message}")
-        theirs = self.client.read_page("", page_id, self.reporter.check)
+        theirs = self.client.read_page("", page_id)  # not interrupted: the page gets finished
         plan = PagePlan(self, note, page, page_record, theirs, self.client.modified(page_id))
         plan.prepare(only_link=True)
 

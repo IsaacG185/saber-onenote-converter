@@ -1,4 +1,4 @@
-# Saber2OneNote
+# Saber OneNote Converter
 
 A desktop app that converts handwritten notes between
 [Saber](https://github.com/saber-notes/saber) and OneNote, and keeps them the same. Handwriting stays
@@ -12,21 +12,17 @@ real ink that you can select, erase and recolour, not a picture.
 
 ## Install
 
-Download the file for your system from this repository's **Releases** page.
+Download the file from this repository's [Releases page](../../releases).
 
-**Windows:** open `Saber2OneNote-Windows-Setup.exe`. It installs the app, adds it to the Start menu
+**Windows:** open `Saber-OneNote-Converter-Windows-Setup.exe`. It installs the app, adds it to the Start menu
 and starts it. If Windows says it protected your PC, choose *More info*, then *Run anyway*. You don't
 need administrator rights, and you can remove the app under *Settings > Apps*.
 
-**Mac:** open `Saber2OneNote-macOS-AppleSilicon.dmg` (or `-Intel.dmg` on Macs with an Intel chip) and
-drag the app onto *Applications*. The first time, open it once, then go to *System Settings > Privacy
-& Security* and choose *Open Anyway*.
-
-**Linux:** unpack `Saber2OneNote-Linux.tar.gz` and run `./Saber2OneNote`.
+**Mac and Linux:** there is no download yet. See [For developers](#for-developers) to run it from source.
 
 To update, download and install the new version the same way.
 
-The warnings appear because the app isn't signed with a paid developer certificate.
+The warning appears because the app isn't signed with a paid developer certificate.
 
 ## Use
 
@@ -35,8 +31,10 @@ computer, which is [free](https://www.onenote.com/download). The old *OneNote fo
 doesn't work.
 
 **Sync:** choose a notebook and click **Turn on sync**. New notes and changes then go both ways by
-themselves, in the background.
+themselves while the app is open.
 
+- Nothing runs after you close the app. The next time you open it, it catches up. If you close it
+  in the middle, it finishes the page it is on first and carries on from there next time.
 - If you write on the same page in both, the writing from both is kept.
 - If you delete a note or page in one, the app asks before deleting it in the other.
 - Saber's folders become section groups and sections, inside a section group called *Saber*. Pages you

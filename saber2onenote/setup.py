@@ -37,8 +37,8 @@ class SetupDialog(QDialog):
         open_page.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(REGISTER_PAGE)))
         self.step(steps, "Open the page and sign in. If you land somewhere else, press the "
                          "button again after signing in.", open_page)
-        self.step(steps, "Under <b>Name</b>, enter <b>Saber2OneNote</b>",
-                  self.copy_button("Saber2OneNote"))
+        self.step(steps, "Under <b>Name</b>, enter <b>Saber OneNote Converter</b>",
+                  self.copy_button("Saber OneNote Converter"))
         self.step(steps, "Under <b>account types</b>, choose the option that includes "
                          "<b>any tenant</b> and <b>personal Microsoft accounts</b>")
         self.step(steps, "Under <b>Redirect URI</b>, choose <b>Public client/native</b> in the "

@@ -4,7 +4,7 @@ __pycache__/
 .venv/
 build/
 dist/
-Saber2OneNote-*
+Saber-OneNote-Converter-*
 
 # Never commit notes or conversions by accident
 *.sba

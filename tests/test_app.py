@@ -354,9 +354,7 @@ def test_sync_tab(window, tmp_path, monkeypatch):
         def answer(self, key, delete):
             calls.append((key, delete))
 
-    started = []
     monkeypatch.setattr(syncpage.sync, "Sync", Engine)
-    monkeypatch.setattr(syncpage, "set_startup", started.append)
     monkeypatch.setattr(app.QMessageBox, "question",
                         lambda *a: app.QMessageBox.StandardButton.Yes)
     library(tmp_path)
@@ -378,7 +376,7 @@ def test_sync_tab(window, tmp_path, monkeypatch):
     reports[:] = [Report(questions=[{"key": "A.sbn2", "name": "A", "kind": "gone_in_saber"}])]
     page.toggle()
     settle()
-    assert page.on and started[-1] and "up to date" in page.detail.text()
+    assert page.on and "up to date" in page.detail.text()
     assert page.questions.count() == 1 and "updated in OneNote" in page.log.toPlainText()
     page.tick()  # nothing changed, and OneNote isn't open
     settle()
@@ -395,5 +393,54 @@ def test_sync_tab(window, tmp_path, monkeypatch):
     settle()
     assert calls[-2:] == [("A.sbn2", False), "run"] and page.questions.count() == 0
     page.toggle()
-    assert not page.on and started[-1] is False
+    assert not page.on
     w.close()
+
+
+def test_closing_waits_for_the_current_step(window, tmp_path, monkeypatch):
+    import threading
+
+    from saber2onenote import syncpage
+
+    release, ended, quits = threading.Event(), [], []
+
+    class Fake:
+        def close(self):
+            ended.append(True)
+
+        def notebooks(self):
+            return [{"id": "1", "displayName": "Uni"}]
+
+    class Engine:
+        def __init__(self, client, library, notebook, reporter):
+            self.reporter = reporter
+
+        def run(self):
+            release.wait(20)
+            self.reporter.check()  # stops here when cancelled
+
+    monkeypatch.setattr(syncpage.sync, "Sync", Engine)
+    library(tmp_path)
+    w = app.Window(direct=Fake)
+    w.settings.setValue("sync", "true")
+    w.settings.setValue("sync_notebook", "Uni")
+
+    def until(condition):
+        end = time.monotonic() + 20
+        while not condition() and time.monotonic() < end:
+            window.application.processEvents()
+            time.sleep(0.005)
+        assert condition()
+
+    w.show()
+    until(lambda: w.sync.task)
+    ended.clear()
+    monkeypatch.setattr(app.QApplication, "quit", lambda: quits.append(bool(ended)))
+    w.close()
+    assert not w.isVisible() and not quits and not w.sync.timer.isActive()
+    w.bring_up()  # opening it again keeps it running
+    assert w.isVisible() and not w.closing and w.sync.timer.isActive()
+    w.close()
+    release.set()
+    until(lambda: quits)
+    assert quits[0] is True and w.sync.task is None
